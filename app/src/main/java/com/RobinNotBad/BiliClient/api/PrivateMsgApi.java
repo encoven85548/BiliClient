@@ -16,6 +16,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Objects;
@@ -220,10 +221,12 @@ public class PrivateMsgApi {
             long senderUid, long receiverUid, int msgType, long timestamp, String content)
             throws IOException, JSONException {
         String url = "https://api.vc.bilibili.com/web_im/v1/web_im/send_msg?";
+        // 私信内容是 JSON（{"content":"..."}），直接拼进表单同样会被 form-urlencoded 解释：
+        // '+' 变空格、'&' 截断参数。这里至少把值本身编码掉（键保持原样，避免部分服务端严格匹配）
         String per =
                 "msg[dev_id]=" + getDevId()
                         + "&msg[msg_type]=" + msgType
-                        + "&msg[content]=" + content
+                        + "&msg[content]=" + URLEncoder.encode(content, "UTF-8")
                         + "&msg[receiver_type]=1&csrf=" + SharedPreferencesUtil.getString("csrf", "")
                         + "&msg[sender_uid]=" + senderUid
                         + "&msg[receiver_id]=" + receiverUid

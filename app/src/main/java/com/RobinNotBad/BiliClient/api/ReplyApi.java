@@ -148,9 +148,22 @@ public class ReplyApi {
 
     public static Pair<Integer, Reply> sendReply(long oid, long root, long parent, String text, int type) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/reply/add";
-        String arg = "oid=" + oid + "&type=" + type + (root == 0 ? "" : ("&root=" + root + "&parent=" + parent))
-                + "&message=" + text + "&jsonp=jsonp&csrf=" + SharedPreferencesUtil.getString("csrf", "");
-        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
+        // 【必须编码】以前是把评论内容直接拼进表单体的：
+        //   '+' 在 form-urlencoded 里表示空格 → 发出去的评论符号就"消失"了（后面跟的空格还会被 trim）；
+        //   '&' 会把 message 截断成另一个参数、'%' 让转义解析失败、'#' 截断锚点 → 服务端直接报 12066。
+        // 统一走 FormData（内部 URLEncoder 编码），和 deleteReply 保持一致。
+        NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
+                .put("oid", oid)
+                .put("type", type);
+        if (root != 0) {
+            reqData.put("root", root);
+            reqData.put("parent", parent);
+        }
+        reqData.put("message", text)
+                .put("jsonp", "jsonp")
+                .put("csrf", SharedPreferencesUtil.getString("csrf", ""));
+        JSONObject result = new JSONObject(Objects.requireNonNull(
+                NetWorkUtil.post(url, reqData.toString(), NetWorkUtil.webHeaders).body()).string());
         Log.e("debug-发送评论", result.toString());
         JSONObject reply = null;
         if (result.has("data") && !result.isNull("data") && result.getJSONObject("data").has("reply") && !result.getJSONObject("data").isNull("reply")) {

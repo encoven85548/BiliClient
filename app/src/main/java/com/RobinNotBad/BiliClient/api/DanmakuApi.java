@@ -24,11 +24,19 @@ public class DanmakuApi {
     public static int sendVideoDanmakuByBvid(long cid, String msg, String bvid, long progress, int color, int mode)
             throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/dm/post";
-        String arg = "type=1&oid=" + cid + "&msg=" + msg + "&bvid=" + bvid + "&progress=" + progress + "&color=" + color
-                + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000) + "&csrf="
-                + SharedPreferencesUtil.getString("csrf", "");
+        // 和发评论一样：弹幕内容必须编码后再拼表单，否则 '+' 变空格、'&'/'%' 直接发不出去
+        NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
+                .put("type", 1)
+                .put("oid", cid)
+                .put("msg", msg)
+                .put("bvid", bvid)
+                .put("progress", progress)
+                .put("color", color)
+                .put("mode", mode)
+                .put("rnd", System.currentTimeMillis() * 1000000)
+                .put("csrf", SharedPreferencesUtil.getString("csrf", ""));
         JSONObject result = new JSONObject(
-                Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
+                Objects.requireNonNull(NetWorkUtil.post(url, reqData.toString(), NetWorkUtil.webHeaders).body()).string());
         Logu.i(result.toString());
         return result.getInt("code"); // https://socialsisteryi.github.io/bilibili-API-collect/docs/danmaku/action.html#%E5%8F%91%E9%80%81%E8%A7%86%E9%A2%91%E5%BC%B9%E5%B9%95
     }
@@ -36,11 +44,18 @@ public class DanmakuApi {
     public static int sendVideoDanmakuByAid(long cid, String msg, long aid, long progress, int color, int mode)
             throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/dm/post";
-        String arg = "type=1&oid=" + cid + "&msg=" + msg + "&aid=" + aid + "&progress=" + progress + "&color=" + color
-                + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000) + "&csrf="
-                + SharedPreferencesUtil.getString("csrf", "");
+        NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
+                .put("type", 1)
+                .put("oid", cid)
+                .put("msg", msg)
+                .put("aid", aid)
+                .put("progress", progress)
+                .put("color", color)
+                .put("mode", mode)
+                .put("rnd", System.currentTimeMillis() * 1000000)
+                .put("csrf", SharedPreferencesUtil.getString("csrf", ""));
         JSONObject result = new JSONObject(
-                Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
+                Objects.requireNonNull(NetWorkUtil.post(url, reqData.toString(), NetWorkUtil.webHeaders).body()).string());
         Logu.i(result.toString());
         return result.getInt("code"); // https://socialsisteryi.github.io/bilibili-API-collect/docs/danmaku/action.html#%E5%8F%91%E9%80%81%E8%A7%86%E9%A2%91%E5%BC%B9%E5%B9%95
     }
