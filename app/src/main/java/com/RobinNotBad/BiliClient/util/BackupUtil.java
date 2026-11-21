@@ -153,6 +153,7 @@ public class BackupUtil {
         SETTINGS.put(SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, Boolean.FALSE);
         SETTINGS.put("dev_download_old", Boolean.FALSE);
         SETTINGS.put("save_path_video", "");
+        SETTINGS.put("save_in_biliclient_dir", Boolean.TRUE);
         SETTINGS.put("save_path_pictures", "");
         SETTINGS.put("ui_landscape", Boolean.FALSE);
         SETTINGS.put("ui_splashtext", "欢迎使用\n哔哩终端");

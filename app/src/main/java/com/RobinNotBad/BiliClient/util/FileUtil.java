@@ -89,13 +89,116 @@ public class FileUtil {
         ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, 100);
     }
 
-    public static File getVideoDownloadPath() {
+    /**
+     * 「缓存路径」本身（不含 BiliClientDownload 子目录）：
+     * 用户在实验室手动填的路径；没填就是系统的公共 Download 目录。
+     */
+    public static File getVideoDownloadBasePath() {
         String saved = SharedPreferencesUtil.getString("save_path_video", "");
-        // 未设置或为空时，默认使用 /storage/emulated/0/Download
-        if (saved == null || saved.isEmpty()) {
-            saved = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).toString();
+        if (saved == null || saved.isEmpty())
+            return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        return new File(saved);
+    }
+
+    /**
+     * 「缓存于 BiliClientDownload 文件夹内」打开时的实际缓存目录：
+     * 在「缓存路径」下面再建一个 BiliClientDownload 子文件夹。
+     * 默认就是 /storage/emulated/0/Download/BiliClientDownload
+     */
+    public static File getBiliClientDownloadDir() {
+        return new File(getVideoDownloadBasePath(), "BiliClientDownload");
+    }
+
+    /**
+     * 旧的缓存目录：以前视频是**直接**缓存在「缓存路径」里的（默认就是公共 Download 根目录）。
+     * 迁移旧缓存、以及"旧目录里还有缓存没搬"的提示都用它。
+     */
+    public static File getLegacyVideoDownloadPath() {
+        return getVideoDownloadBasePath();
+    }
+
+    /** 这个文件夹里是不是直接就有本应用的缓存媒体文件 */
+    private static boolean hasCachedMedia(File dir) {
+        return dir != null && dir.isDirectory()
+                && (new File(dir, "video.mp4").exists() || new File(dir, "audio.m4a").exists());
+    }
+
+    /**
+     * 这个文件夹看起来是不是本应用的缓存视频目录。
+     * 单集（video.mp4 直接在文件夹里）和多集（子文件夹里才是 video.mp4）都算。
+     */
+    public static boolean isVideoCacheFolder(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        if (hasCachedMedia(dir)) return true;
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory() && hasCachedMedia(child)) return true;
+            }
         }
-        File path = new File(saved);
+        return false;
+    }
+
+    /** 数一下某个目录里有多少个"本应用的缓存视频"文件夹（迁移前的询问、缓存页的提示用） */
+    public static int countVideoCacheFolders(File dir) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] children = dir.listFiles();
+        if (children == null) return 0;
+        int count = 0;
+        for (File child : children) {
+            if (child.isDirectory() && !child.getName().startsWith(".") && isVideoCacheFolder(child)) count++;
+        }
+        return count;
+    }
+
+    /**
+     * 把旧缓存目录里的缓存视频文件夹迁移到新目录。
+     * <p>
+     * 只搬"看起来是本应用缓存视频"的文件夹（含 video.mp4 / audio.m4a），
+     * 公共 Download 目录里别的软件的文件一律不碰；重名的直接跳过、不覆盖；
+     * 下载中（.DOWNLOADING 标记）的先不动。
+     *
+     * @return int[]{成功数, 失败/跳过数}
+     */
+    public static int[] migrateVideoCache(File from, File to) {
+        int moved = 0, failed = 0;
+        try {
+            if (from == null || to == null || !from.isDirectory()) return new int[]{0, 0};
+            String fromPath = from.getCanonicalPath();
+            String toPath = to.getCanonicalPath();
+            if (fromPath.equals(toPath)) return new int[]{0, 0};
+            File[] children = from.listFiles();
+            if (children == null) return new int[]{0, 0};
+            if (!to.exists() && !to.mkdirs()) return new int[]{0, children.length};
+
+            for (File child : children) {
+                if (!child.isDirectory() || child.getName().startsWith(".")) continue;
+                if (!isVideoCacheFolder(child)) continue;
+                if (new File(child, ".DOWNLOADING").exists()) {
+                    failed++;
+                    continue;
+                }
+                File target = new File(to, child.getName());
+                if (target.exists()) {
+                    failed++;
+                    continue;
+                }
+                if (child.renameTo(target)) moved++;
+                else failed++;
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            failed++;
+        }
+        return new int[]{moved, failed};
+    }
+
+    public static File getVideoDownloadPath() {
+        // 「缓存路径」是基底目录；开关开着就在它下面再建一个 BiliClientDownload 子文件夹
+        File base = getVideoDownloadBasePath();
+        File path = SharedPreferencesUtil.getBoolean("save_in_biliclient_dir", true)
+                ? new File(base, "BiliClientDownload")
+                : base;
 
         try {
             File nomedia = new File(path, ".nomedia");

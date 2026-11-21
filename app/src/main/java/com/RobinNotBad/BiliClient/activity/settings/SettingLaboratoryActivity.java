@@ -16,6 +16,7 @@ import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity;
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter;
 import com.RobinNotBad.BiliClient.model.SettingSection;
 import com.RobinNotBad.BiliClient.util.BackupUtil;
+import com.RobinNotBad.BiliClient.util.CenterThreadPool;
 import com.RobinNotBad.BiliClient.util.FileUtil;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
@@ -24,6 +25,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,6 +51,23 @@ public class SettingLaboratoryActivity extends RefreshListActivity {
                 }
             });
 
+    /**
+     * 「缓存于 BiliClientDownload 文件夹内」手动打开后的询问：
+     * 0 = 把旧缓存也迁移过去；1 = 只改存储路径。
+     * 一样用应用自己的选择页（圆表上系统 AlertDialog 会显示不全）。
+     */
+    private final ActivityResultLauncher<Intent> migrateLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                Intent data = result.getData();
+                if (result.getResultCode() == RESULT_OK && data != null
+                        && data.getIntExtra(ChooseDialogActivity.RESULT_POSITION, -1) == 0) {
+                    startMigrateOldCache();
+                } else {
+                    MsgUtil.showMsgLong("只改了存储路径，旧缓存视频还在原目录");
+                }
+            });
+
     @SuppressLint({"MissingInflatedId", "SetTextI18n"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,6 +87,24 @@ public class SettingLaboratoryActivity extends RefreshListActivity {
                 add(new SettingSection("title", "下载", "", "", ""));
                 add(new SettingSection("switch", "使用旧版下载器", "dev_download_old",
                         getString(R.string.setting_lab_download_old), "false"));
+
+                // 「缓存于 BiliClientDownload 文件夹内」：默认开，但默认不做任何数据迁移。
+                // 手动把它关掉再打开时，才弹选择页问"要不要把旧缓存也搬过去"。
+                SettingSection inBiliDirSection = new SettingSection("switch", "缓存于BiliClientDownload文件夹内",
+                        "save_in_biliclient_dir",
+                        "打开后在「缓存路径」下面再建一个 BiliClientDownload 子文件夹，视频都缓存进去，"
+                                + "不再和别的软件的文件混在一起（默认就是 /Download/BiliClientDownload）。\n"
+                                + "默认打开，但不会自动搬动你已有的缓存视频；手动打开这个开关时会问你要不要迁移。",
+                        "true");
+                inBiliDirSection.extra = (Runnable) () -> {
+                    if (SharedPreferencesUtil.getBoolean("save_in_biliclient_dir", true)) {
+                        // 旧缓存直接躺在「缓存路径」根目录里（默认公共 Download）
+                        askMigrateOldCache(FileUtil.getLegacyVideoDownloadPath());
+                    } else {
+                        MsgUtil.showMsgLong("已改回直接缓存在「缓存路径」里，已缓存的视频不会被动");
+                    }
+                };
+                add(inBiliDirSection);
                 add(new SettingSection("input_string", "缓存路径", "save_path_video",
                         getString(R.string.setting_lab_path_video), FileUtil.getVideoDownloadPath().toString()));
                 add(new SettingSection("input_string", "图片下载路径", "save_path_pictures",
@@ -214,6 +251,50 @@ public class SettingLaboratoryActivity extends RefreshListActivity {
         setAdapter(adapter);
 
         setRefreshing(false);
+    }
+
+    /** 「迁移旧缓存」用的源目录（在清空手动路径之前记下来） */
+    private File migrateFromDir;
+
+    /**
+     * 「缓存于 BiliClientDownload 文件夹内」被手动打开后：问用户要不要把旧缓存也搬过去。
+     * 旧目录里没有缓存视频时直接提示一下就好，不必弹选择页。
+     */
+    private void askMigrateOldCache(File oldDir) {
+        if (isFinishing() || isDestroyed()) return;
+        migrateFromDir = oldDir;
+        final File newDir = FileUtil.getBiliClientDownloadDir();
+
+        int count = FileUtil.countVideoCacheFolders(oldDir);
+        if (count <= 0 || oldDir.getAbsolutePath().equals(newDir.getAbsolutePath())) {
+            MsgUtil.showMsgLong("已启用：之后缓存的视频会存到\n" + newDir);
+            return;
+        }
+
+        ArrayList<String> items = new ArrayList<>();
+        items.add("将现有缓存视频迁移至文件夹内（可能会误移动）");
+        items.add("仅修改存储路径");
+        migrateLauncher.launch(new Intent(this, ChooseDialogActivity.class)
+                .putExtra(ChooseDialogActivity.EXTRA_TITLE, "缓存位置")
+                .putExtra(ChooseDialogActivity.EXTRA_CONTENT,
+                        "检测到旧目录里还有 " + count + " 个缓存视频：\n" + oldDir + "\n\n"
+                                + "新位置：\n" + newDir + "\n\n"
+                                + "迁移只会搬“看起来是本应用缓存视频”的文件夹（含 video.mp4 / audio.m4a），"
+                                + "别的软件的文件不会动；重名的会跳过、不覆盖。")
+                .putStringArrayListExtra(ChooseDialogActivity.EXTRA_ITEMS, items));
+    }
+
+    /** 后台把旧缓存目录里的视频搬到 BiliClientDownload，完成后提示结果 */
+    private void startMigrateOldCache() {
+        final File from = migrateFromDir != null ? migrateFromDir : FileUtil.getLegacyVideoDownloadPath();
+        final File to = FileUtil.getBiliClientDownloadDir();
+        MsgUtil.showMsgLong("正在迁移旧缓存…");
+        CenterThreadPool.run(() -> {
+            int[] result = FileUtil.migrateVideoCache(from, to);
+            runOnUiThread(() -> MsgUtil.showMsgLong("迁移完成：成功 " + result[0] + " 个"
+                    + (result[1] > 0 ? "，跳过/失败 " + result[1] + " 个（重名或正在下载）" : "")
+                    + "\n缓存在 " + to));
+        });
     }
 
     /**

@@ -146,8 +146,14 @@ public class SettingsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             switchMaterial.setOnCheckedChangeListener(null);
             switchMaterial.setChecked(SharedPreferencesUtil.getBoolean(settingSection.id,
                     Boolean.parseBoolean(settingSection.defaultValue)));
-            switchMaterial.setOnCheckedChangeListener(
-                    (buttonView, isChecked) -> SharedPreferencesUtil.putBoolean(settingSection.id, isChecked));
+            switchMaterial.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                SharedPreferencesUtil.putBoolean(settingSection.id, isChecked);
+                // 少数开关切换后要顺带做点事（比如"缓存到 BiliClientDownload"要询问是否迁移旧缓存），
+                // 用 extra 挂一个 Runnable；没挂的开关行为和以前完全一样
+                if (settingSection.extra instanceof Runnable) {
+                    ((Runnable) settingSection.extra).run();
+                }
+            });
         }
     }
 

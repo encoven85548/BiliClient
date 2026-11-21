@@ -16,6 +16,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool;
 import com.RobinNotBad.BiliClient.util.FileUtil;
 import com.RobinNotBad.BiliClient.util.LocalProgressUtil;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -114,6 +115,15 @@ public class LocalListActivity extends InstanceActivity {
             //（删除缓存条目的同时有下载完成触发刷新时，就会正好撞上这个）。
             ArrayList<LocalVideo> scanned = new ArrayList<>(10);
             scan(FileUtil.getVideoDownloadPath(), scanned);
+
+            // 顺手数一下旧目录（公共 Download）里还有多少没搬的缓存：新版默认缓存在
+            // BiliClientDownload，老用户升级后缓存页会是空的，提示一下怎么迁移，别让人以为缓存没了。
+            File legacyDir = FileUtil.getLegacyVideoDownloadPath();
+            final String legacyPath = legacyDir.toString();
+            final int legacyCount = legacyDir.getAbsolutePath()
+                    .equals(FileUtil.getBiliClientDownloadDir().getAbsolutePath())
+                    ? 0 : FileUtil.countVideoCacheFolders(legacyDir);
+
             runOnUiThread(() -> {
                 // 刚打开时列表必定是空的，所以全部都是"新增"，用插入通知比 notifyDataSetChanged 便宜得多
                 videoList.addAll(scanned);
@@ -121,6 +131,11 @@ public class LocalListActivity extends InstanceActivity {
                 swipeRefreshLayout.setRefreshing(false);
                 started = true;
                 checkEmpty();
+                if (scanned.isEmpty() && legacyCount > 0
+                        && SharedPreferencesUtil.getBoolean("save_in_biliclient_dir", true)) {
+                    MsgUtil.showMsgLong("旧缓存目录里还有 " + legacyCount + " 个视频：\n" + legacyPath
+                            + "\n可在 设置-实验室-下载 里一键迁移");
+                }
             });
         });
     }
